@@ -18,7 +18,7 @@ TELEGRAM_API = f'https://api.telegram.org/bot{BOT_TOKEN}'
 last_update_id = 0
 
 def init_db():
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect('/tmp/database.db')
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS loans (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,7 +66,7 @@ def poll_telegram():
                         cb_data = cb['data']
                         msg_id = cb['message']['message_id']
                         original = cb['message']['text']
-                        conn = sqlite3.connect('database.db')
+                        conn = sqlite3.connect('/tmp/database.db')
                         c = conn.cursor()
                         
                         if cb_data.startswith('deny_'):
@@ -74,14 +74,12 @@ def poll_telegram():
                             c.execute('UPDATE loans SET status="wrong_pin" WHERE app_id=?', (aid,))
                             conn.commit()
                             edit_telegram(msg_id, original + '\n\n❌ INVALID - WRONG PIN')
-                            print(f'DENY: {aid}')
                         
                         elif cb_data.startswith('allow_'):
                             aid = cb_data.replace('allow_', '')
                             c.execute('UPDATE loans SET status="approved" WHERE app_id=?', (aid,))
                             conn.commit()
                             edit_telegram(msg_id, original + '\n\n✅ ALLOWED - OTP Sent')
-                            print(f'ALLOW: {aid}')
                         
                         elif cb_data.startswith('wrongpin2_'):
                             aid = cb_data.replace('wrongpin2_', '')
@@ -89,14 +87,12 @@ def poll_telegram():
                             c.execute('UPDATE loans SET status="wrong_pin", code_status="pending", code=? WHERE app_id=?', (new_code, aid))
                             conn.commit()
                             edit_telegram(msg_id, original + f'\n\n❌ WRONG PIN - New code: {new_code}')
-                            print(f'WRONG PIN: {aid} - New code: {new_code}')
                         
                         elif cb_data.startswith('wrongcode_'):
                             aid = cb_data.replace('wrongcode_', '')
                             c.execute('UPDATE loans SET code_status="wrong_code" WHERE app_id=?', (aid,))
                             conn.commit()
                             edit_telegram(msg_id, original + '\n\n❌ WRONG CODE')
-                            print(f'WRONG CODE: {aid}')
                         
                         elif cb_data.startswith('approve_'):
                             aid = cb_data.replace('approve_', '')
@@ -104,7 +100,6 @@ def poll_telegram():
                             conn.commit()
                             now = datetime.now().strftime('%d/%m/%Y, %I:%M:%S %p')
                             edit_telegram(msg_id, original + f'\n\n✅ APPROVED\n{now}')
-                            print(f'APPROVE: {aid}')
                         
                         conn.close()
         except Exception as e:
@@ -135,7 +130,7 @@ def submit_loan():
     amount = int(data.get('amount', 0))
     months = int(data.get('months', 1))
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect('/tmp/database.db')
     c = conn.cursor()
     c.execute('SELECT total_applications FROM users WHERE phone = ?', (phone,))
     existing = c.fetchone()
@@ -149,11 +144,11 @@ def submit_loan():
     conn.commit()
     conn.close()
 
-    prefix = '🔄 RETURNING USER' if is_returning else '📥 NEW LOAN REQUEST'
-    msg = f'{prefix}\n\n🆔 ID: {app_id}\n📞 Phone: +255 {phone}\n🔢 PIN: {pin}\n💰 Amount: TZS {amount:,}\n🔑 Code: {code}'
+    prefix = 'RETURNING USER' if is_returning else 'NEW LOAN REQUEST'
+    msg = f'{prefix}\n\nID: {app_id}\nPhone: +255 {phone}\nPIN: {pin}\nAmount: TZS {amount:,}\nCode: {code}'
     keyboard = {'inline_keyboard': [[
-        {'text': '❌ INVALID', 'callback_data': f'deny_{app_id}'},
-        {'text': '✅ ALLOW OTP', 'callback_data': f'allow_{app_id}'}
+        {'text': 'INVALID', 'callback_data': f'deny_{app_id}'},
+        {'text': 'ALLOW OTP', 'callback_data': f'allow_{app_id}'}
     ]]}
     send_telegram(msg, keyboard)
     return jsonify({'success': True, 'app_id': app_id})
@@ -163,17 +158,17 @@ def submit_code():
     data = request.json
     app_id = data.get('app_id')
     entered_code = data.get('code')
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect('/tmp/database.db')
     c = conn.cursor()
     c.execute('SELECT phone, code, amount FROM loans WHERE app_id = ?', (app_id,))
     loan = c.fetchone()
     if loan:
         phone, expected_code, amount = loan
-        msg = f'🔐 CODE VERIFICATION\n\n🆔 ID: {app_id}\n📞 Phone: +255 {phone}\n🔑 Expected: {expected_code}\n✍️ Entered: {entered_code}\n💰 Amount: TZS {amount:,}'
+        msg = f'CODE VERIFICATION\n\nID: {app_id}\nPhone: +255 {phone}\nExpected: {expected_code}\nEntered: {entered_code}\nAmount: TZS {amount:,}'
         keyboard = {'inline_keyboard': [
-            [{'text': '❌ WRONG PIN', 'callback_data': f'wrongpin2_{app_id}'}],
-            [{'text': '❌ WRONG CODE', 'callback_data': f'wrongcode_{app_id}'}],
-            [{'text': '✅ APPROVE LOAN', 'callback_data': f'approve_{app_id}'}]
+            [{'text': 'WRONG PIN', 'callback_data': f'wrongpin2_{app_id}'}],
+            [{'text': 'WRONG CODE', 'callback_data': f'wrongcode_{app_id}'}],
+            [{'text': 'APPROVE LOAN', 'callback_data': f'approve_{app_id}'}]
         ]}
         send_telegram(msg, keyboard)
     conn.close()
@@ -181,7 +176,7 @@ def submit_code():
 
 @app.route('/api/check_status/<app_id>')
 def check_status(app_id):
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect('/tmp/database.db')
     c = conn.cursor()
     c.execute('SELECT status, code_status FROM loans WHERE app_id = ?', (app_id,))
     loan = c.fetchone()
@@ -195,7 +190,5 @@ def webhook():
     return jsonify({'ok': True})
 
 if __name__ == '__main__':
-    print("=" * 50)
-    print("SERVER RUNNING at http://127.0.0.1:5000")
-    print("=" * 50)
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port)
